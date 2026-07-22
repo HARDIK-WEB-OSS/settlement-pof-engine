@@ -1,0 +1,164 @@
+{
+  "selected_model": "xgboost_weighted",
+  "decision_threshold": 0.6490761041641235,
+  "metrics": {
+    "threshold": 0.6490761041641235,
+    "recall": 0.567056204785754,
+    "precision": 0.2353348729792148,
+    "f1": 0.33262608127958215,
+    "roc_auc": 0.8334926468654964,
+    "pr_auc": 0.32099430923926875,
+    "confusion_matrix": [
+      [
+        34892,
+        3311
+      ],
+      [
+        778,
+        1019
+      ]
+    ]
+  },
+  "all_candidates": {
+    "xgboost_weighted": {
+      "threshold": 0.6490761041641235,
+      "recall": 0.567056204785754,
+      "precision": 0.2353348729792148,
+      "f1": 0.33262608127958215,
+      "roc_auc": 0.8334926468654964,
+      "pr_auc": 0.32099430923926875,
+      "confusion_matrix": [
+        [
+          34892,
+          3311
+        ],
+        [
+          778,
+          1019
+        ]
+      ]
+    },
+    "xgboost_smote": {
+      "threshold": 0.09506560862064362,
+      "recall": 0.5820812465219811,
+      "precision": 0.22709509335649153,
+      "f1": 0.3267218491332188,
+      "roc_auc": 0.8339770112772626,
+      "pr_auc": 0.32106184461360715,
+      "confusion_matrix": [
+        [
+          34643,
+          3560
+        ],
+        [
+          751,
+          1046
+        ]
+      ]
+    },
+    "random_forest_baseline": {
+      "threshold": 0.5318175136555348,
+      "recall": 0.5130773511407902,
+      "precision": 0.2456046883324454,
+      "f1": 0.33219239776616827,
+      "roc_auc": 0.818187499106893,
+      "pr_auc": 0.2843735838529225,
+      "confusion_matrix": [
+        [
+          35371,
+          2832
+        ],
+        [
+          875,
+          922
+        ]
+      ]
+    }
+  },
+  "best_hyperparameters": {
+    "subsample": 0.85,
+    "n_estimators": 300,
+    "min_child_weight": 3,
+    "max_depth": 4,
+    "learning_rate": 0.05,
+    "colsample_bytree": 0.7
+  },
+  "top_features": [
+    [
+      "SSI_Status_Verified",
+      0.5444124937057495
+    ],
+    [
+      "Historical_Fail_Rate_30D",
+      0.4873293340206146
+    ],
+    [
+      "SSI_Status_Missing",
+      0.4101244807243347
+    ],
+    [
+      "minutes_to_cutoff",
+      0.3155949115753174
+    ],
+    [
+      "Cross_Border",
+      0.12059584259986877
+    ],
+    [
+      "Asset_Class_ETF",
+      0.11733653396368027
+    ],
+    [
+      "SSI_Status_Unverified",
+      0.09311789274215698
+    ],
+    [
+      "Trade_Value_USD",
+      0.07878164947032928
+    ],
+    [
+      "Settlement_Location_DTCC",
+      0.021589690819382668
+    ],
+    [
+      "day_of_week",
+      0.01775270141661167
+    ],
+    [
+      "Asset_Class_Equity",
+      0.015293372794985771
+    ],
+    [
+      "Asset_Class_Corporate_Debt",
+      0.014331274665892124
+    ],
+    [
+      "Settlement_Location_Clearstream",
+      0.013301964849233627
+    ],
+    [
+      "Asset_Class_Sovereign_Bond",
+      0.011283041909337044
+    ],
+    [
+      "Settlement_Location_Euroclear",
+      0.004473971202969551
+    ]
+  ],
+  "features": [
+    "Asset_Class",
+    "SSI_Status",
+    "Settlement_Location",
+    "Cross_Border",
+    "Trade_Value_USD",
+    "Historical_Fail_Rate_30D",
+    "minutes_to_cutoff",
+    "day_of_week"
+  ],
+  "n_train": 160000,
+  "n_test": 40000,
+  "train_fail_rate": 0.04493125,
+  "test_fail_rate": 0.044925,
+  "f_beta_used_for_threshold": 2.0,
+  "trained_at": "2026-07-22T19:22:58.196940+00:00"
+}
