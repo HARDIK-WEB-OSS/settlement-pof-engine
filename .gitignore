@@ -4,5 +4,3 @@ __pycache__/
 .pytest_cache/
 data/trades_dataset.csv
 data/holdout_test_set.csv
-streaming/live_scored_trades.csv
-ml/saved_model/*.joblib
