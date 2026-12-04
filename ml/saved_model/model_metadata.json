@@ -1,80 +1,469 @@
 {
   "selected_model": "xgboost_weighted",
-  "decision_threshold": 0.6490761041641235,
-  "metrics": {
-    "threshold": 0.6490761041641235,
-    "recall": 0.567056204785754,
-    "precision": 0.2353348729792148,
-    "f1": 0.33262608127958215,
-    "roc_auc": 0.8334926468654964,
-    "pr_auc": 0.32099430923926875,
-    "confusion_matrix": [
-      [
-        34892,
-        3311
-      ],
-      [
-        778,
-        1019
-      ]
+  "split": {
+    "method": "time_based_by_trading_day",
+    "train": {
+      "rows": 139931,
+      "fail_rate": 0.04522228812772009,
+      "start": "2026-01-02 09:30:00",
+      "end": "2026-03-31 16:00:00",
+      "trading_days": 63
+    },
+    "validation": {
+      "rows": 19905,
+      "fail_rate": 0.04340617935192163,
+      "start": "2026-04-01 09:30:00",
+      "end": "2026-04-13 16:00:00",
+      "trading_days": 9
+    },
+    "test": {
+      "rows": 40164,
+      "fail_rate": 0.04466686585001494,
+      "start": "2026-04-14 09:30:00",
+      "end": "2026-05-07 16:00:00",
+      "trading_days": 18
+    }
+  },
+  "selection": {
+    "criterion": "validation PR-AUC (tie-break toward simpler model)",
+    "validation": {
+      "xgboost_weighted": {
+        "pr_auc": 0.3059449720105341,
+        "roc_auc": 0.8258273569509849
+      },
+      "xgboost_smote": {
+        "pr_auc": 0.3095695482628446,
+        "roc_auc": 0.8246138449777963
+      },
+      "random_forest_baseline": {
+        "pr_auc": 0.26536691248228095,
+        "roc_auc": 0.8047700308496092
+      }
+    },
+    "tied": [
+      "xgboost_weighted",
+      "xgboost_smote"
     ]
   },
-  "all_candidates": {
-    "xgboost_weighted": {
-      "threshold": 0.6490761041641235,
-      "recall": 0.567056204785754,
-      "precision": 0.2353348729792148,
-      "f1": 0.33262608127958215,
-      "roc_auc": 0.8334926468654964,
-      "pr_auc": 0.32099430923926875,
+  "calibration": {
+    "method": "platt_on_logit",
+    "a": 0.9843440421726287,
+    "b": -3.004905345516381
+  },
+  "costs": {
+    "missed_fail_usd": 1000.0,
+    "false_alert_usd": 75.0,
+    "rule": "flag iff calibrated PoF >= C_fa / (C_fa + C_miss)"
+  },
+  "alert_threshold": 0.06976744186046512,
+  "high_threshold": 0.5,
+  "decision_threshold": 0.06976744186046512,
+  "test_metrics": {
+    "base_fail_rate": 0.04466686585001494,
+    "roc_auc": 0.835189729817836,
+    "pr_auc": 0.33715677644229647,
+    "pr_auc_random_baseline": 0.04466686585001494,
+    "pr_auc_lift_over_random": 7.54825237961449,
+    "brier_raw_uncalibrated": 0.14278946816921234,
+    "brier_calibrated": 0.03496351672456535,
+    "brier_base_rate_forecast": 0.042673326275598195,
+    "mean_predicted_pof": 0.043842762451551984,
+    "brier_skill_score": 0.18067046147845123
+  },
+  "operating_points": {
+    "cost_optimal": {
+      "threshold": 0.06976744186046512,
+      "n_trades": 40164,
+      "n_fails": 1794,
+      "flagged": 5142,
+      "flag_rate": 0.12802509710188228,
+      "triage_reduction": 0.8719749028981177,
+      "fails_caught": 1098,
+      "fails_missed": 696,
+      "false_alerts": 4044,
+      "recall": 0.6120401337792643,
+      "precision": 0.21353558926487748,
+      "f1": 0.3166089965397924,
+      "alerts_per_caught_fail": 4.683060109289618,
+      "expected_cost_total": 999300.0,
+      "expected_cost_per_trade": 24.88048999103675,
       "confusion_matrix": [
         [
-          34892,
-          3311
+          34326,
+          4044
         ],
         [
-          778,
-          1019
+          696,
+          1098
         ]
       ]
     },
-    "xgboost_smote": {
-      "threshold": 0.09506560862064362,
-      "recall": 0.5820812465219811,
-      "precision": 0.22709509335649153,
-      "f1": 0.3267218491332188,
-      "roc_auc": 0.8339770112772626,
-      "pr_auc": 0.32106184461360715,
+    "f2_on_validation": {
+      "threshold": 0.06408824839264016,
+      "n_trades": 40164,
+      "n_fails": 1794,
+      "flagged": 5610,
+      "flag_rate": 0.1396773229757992,
+      "triage_reduction": 0.8603226770242007,
+      "fails_caught": 1119,
+      "fails_missed": 675,
+      "false_alerts": 4491,
+      "recall": 0.6237458193979933,
+      "precision": 0.19946524064171123,
+      "f1": 0.30226904376012964,
+      "alerts_per_caught_fail": 5.013404825737266,
+      "expected_cost_total": 1011825.0,
+      "expected_cost_per_trade": 25.192336420675232,
       "confusion_matrix": [
         [
-          34643,
-          3560
+          33879,
+          4491
         ],
         [
-          751,
-          1046
+          675,
+          1119
         ]
       ]
     },
-    "random_forest_baseline": {
-      "threshold": 0.5318175136555348,
-      "recall": 0.5130773511407902,
-      "precision": 0.2456046883324454,
-      "f1": 0.33219239776616827,
-      "roc_auc": 0.818187499106893,
-      "pr_auc": 0.2843735838529225,
+    "flag_nothing": {
+      "threshold": 1.01,
+      "n_trades": 40164,
+      "n_fails": 1794,
+      "flagged": 0,
+      "flag_rate": 0.0,
+      "triage_reduction": 1.0,
+      "fails_caught": 0,
+      "fails_missed": 1794,
+      "false_alerts": 0,
+      "recall": 0.0,
+      "precision": 0.0,
+      "f1": 0.0,
+      "alerts_per_caught_fail": null,
+      "expected_cost_total": 1794000.0,
+      "expected_cost_per_trade": 44.666865850014936,
       "confusion_matrix": [
         [
-          35371,
-          2832
+          38370,
+          0
         ],
         [
-          875,
-          922
+          1794,
+          0
+        ]
+      ]
+    },
+    "flag_everything": {
+      "threshold": -0.01,
+      "n_trades": 40164,
+      "n_fails": 1794,
+      "flagged": 40164,
+      "flag_rate": 1.0,
+      "triage_reduction": 0.0,
+      "fails_caught": 1794,
+      "fails_missed": 0,
+      "false_alerts": 38370,
+      "recall": 1.0,
+      "precision": 0.04466686585001494,
+      "f1": 0.08551408551408551,
+      "alerts_per_caught_fail": 22.387959866220736,
+      "expected_cost_total": 2877750.0,
+      "expected_cost_per_trade": 71.64998506124888,
+      "confusion_matrix": [
+        [
+          0,
+          38370
+        ],
+        [
+          0,
+          1794
         ]
       ]
     }
   },
+  "cost_sensitivity": [
+    {
+      "cost_ratio_miss_to_alert": 5,
+      "threshold": 0.16666666666666666,
+      "recall": 0.45819397993311034,
+      "precision": 0.3606845107503291,
+      "flag_rate": 0.05674235633901006
+    },
+    {
+      "cost_ratio_miss_to_alert": 10,
+      "threshold": 0.09090909090909091,
+      "recall": 0.5635451505016722,
+      "precision": 0.2575140091696383,
+      "flag_rate": 0.09774922816452544
+    },
+    {
+      "cost_ratio_miss_to_alert": 13.33,
+      "threshold": 0.06978367062107467,
+      "recall": 0.6120401337792643,
+      "precision": 0.21357712507294302,
+      "flag_rate": 0.12800019918334826
+    },
+    {
+      "cost_ratio_miss_to_alert": 20,
+      "threshold": 0.047619047619047616,
+      "recall": 0.7001114827201784,
+      "precision": 0.1568627450980392,
+      "flag_rate": 0.19935763370182252
+    },
+    {
+      "cost_ratio_miss_to_alert": 50,
+      "threshold": 0.0196078431372549,
+      "recall": 0.8678929765886287,
+      "precision": 0.0854320987654321,
+      "flag_rate": 0.4537645652823424
+    }
+  ],
+  "triage": {
+    "definition": "triage_reduction = 1 - flagged / total trades in the test period (share of trades the ops team does NOT need to review)",
+    "flagged": 5142,
+    "total": 40164,
+    "triage_reduction": 0.8719749028981177,
+    "fails_caught": 1098,
+    "fails_missed": 696
+  },
+  "metrics": {
+    "threshold": 0.06976744186046512,
+    "recall": 0.6120401337792643,
+    "precision": 0.21353558926487748,
+    "roc_auc": 0.835189729817836,
+    "pr_auc": 0.33715677644229647,
+    "confusion_matrix": [
+      [
+        34326,
+        4044
+      ],
+      [
+        696,
+        1098
+      ]
+    ]
+  },
+  "all_candidates_test": {
+    "xgboost_weighted": {
+      "pr_auc": 0.33715677644229647,
+      "roc_auc": 0.835189729817836
+    },
+    "xgboost_smote": {
+      "pr_auc": 0.34245215635742876,
+      "roc_auc": 0.8363527296414743
+    },
+    "random_forest_baseline": {
+      "pr_auc": 0.29566207185495436,
+      "roc_auc": 0.8185659841437113
+    }
+  },
+  "reliability": {
+    "raw": {
+      "mean_pred": [
+        0.08654637357281725,
+        0.13490196268270868,
+        0.17024521148611468,
+        0.2037824961100166,
+        0.24250044779429042,
+        0.2867525970169985,
+        0.34821722875164907,
+        0.4446903108897437,
+        0.571458144937141,
+        0.8249529845862357
+      ],
+      "observed": [
+        0.00597460791635549,
+        0.00846613545816733,
+        0.009213147410358566,
+        0.011451331839681354,
+        0.015189243027888447,
+        0.020667330677290836,
+        0.029873039581777446,
+        0.03286852589641434,
+        0.06000996015936255,
+        0.25292506845904905
+      ]
+    },
+    "calibrated": {
+      "mean_pred": [
+        0.004870366718521024,
+        0.00789934726214008,
+        0.010319675781247704,
+        0.01279703064475101,
+        0.01590320757380559,
+        0.019827199149930995,
+        0.02611334653870345,
+        0.03853183918348032,
+        0.06277708144029359,
+        0.23936169471746394
+      ],
+      "observed": [
+        0.00597460791635549,
+        0.00846613545816733,
+        0.009213147410358566,
+        0.011451331839681354,
+        0.015189243027888447,
+        0.020667330677290836,
+        0.029873039581777446,
+        0.03286852589641434,
+        0.06000996015936255,
+        0.25292506845904905
+      ]
+    }
+  },
+  "global_shap": {
+    "by_encoded_feature": [
+      [
+        "SSI_Status_Verified",
+        0.5777322053909302
+      ],
+      [
+        "Historical_Fail_Rate_30D",
+        0.48468807339668274
+      ],
+      [
+        "SSI_Status_Missing",
+        0.40078023076057434
+      ],
+      [
+        "minutes_to_cutoff",
+        0.3043592572212219
+      ],
+      [
+        "Asset_Class_ETF",
+        0.11559601873159409
+      ],
+      [
+        "Cross_Border",
+        0.08335494995117188
+      ],
+      [
+        "SSI_Status_Unverified",
+        0.08178074657917023
+      ],
+      [
+        "Trade_Value_USD",
+        0.07299108058214188
+      ],
+      [
+        "day_of_week",
+        0.02201768010854721
+      ],
+      [
+        "Settlement_Location_DTCC",
+        0.014941759407520294
+      ],
+      [
+        "Asset_Class_Equity",
+        0.01455201581120491
+      ],
+      [
+        "Asset_Class_Corporate_Debt",
+        0.01218690536916256
+      ],
+      [
+        "Settlement_Location_Clearstream",
+        0.009358285926282406
+      ],
+      [
+        "Asset_Class_Sovereign_Bond",
+        0.009010390378534794
+      ],
+      [
+        "Settlement_Location_Euroclear",
+        0.004911622032523155
+      ]
+    ],
+    "by_raw_feature": [
+      [
+        "SSI_Status",
+        1.0602931827306747
+      ],
+      [
+        "Historical_Fail_Rate_30D",
+        0.48468807339668274
+      ],
+      [
+        "minutes_to_cutoff",
+        0.3043592572212219
+      ],
+      [
+        "Asset_Class",
+        0.15134533029049635
+      ],
+      [
+        "Cross_Border",
+        0.08335494995117188
+      ],
+      [
+        "Trade_Value_USD",
+        0.07299108058214188
+      ],
+      [
+        "Settlement_Location",
+        0.03219272359274328
+      ],
+      [
+        "day_of_week",
+        0.02201768010854721
+      ]
+    ]
+  },
+  "drift_test_vs_train": [
+    {
+      "feature": "day_of_week",
+      "kind": "categorical",
+      "psi": 0.028793536582987396,
+      "status": "OK"
+    },
+    {
+      "feature": "minutes_to_cutoff",
+      "kind": "numeric",
+      "psi": 0.00044530019154268724,
+      "status": "OK"
+    },
+    {
+      "feature": "Trade_Value_USD",
+      "kind": "numeric",
+      "psi": 0.00041964636352114214,
+      "status": "OK"
+    },
+    {
+      "feature": "pof_score (prediction)",
+      "kind": "output",
+      "psi": 0.0002901299396783888,
+      "status": "OK"
+    },
+    {
+      "feature": "Historical_Fail_Rate_30D",
+      "kind": "numeric",
+      "psi": 0.00026760014209547465,
+      "status": "OK"
+    },
+    {
+      "feature": "Asset_Class",
+      "kind": "categorical",
+      "psi": 0.0002243136059766052,
+      "status": "OK"
+    },
+    {
+      "feature": "Settlement_Location",
+      "kind": "categorical",
+      "psi": 8.541080722533026e-05,
+      "status": "OK"
+    },
+    {
+      "feature": "SSI_Status",
+      "kind": "categorical",
+      "psi": 5.399853270515871e-05,
+      "status": "OK"
+    },
+    {
+      "feature": "Cross_Border",
+      "kind": "categorical",
+      "psi": 4.1951216404263967e-05,
+      "status": "OK"
+    }
+  ],
   "best_hyperparameters": {
     "subsample": 0.85,
     "n_estimators": 300,
@@ -83,68 +472,6 @@
     "learning_rate": 0.05,
     "colsample_bytree": 0.7
   },
-  "top_features": [
-    [
-      "SSI_Status_Verified",
-      0.5444124937057495
-    ],
-    [
-      "Historical_Fail_Rate_30D",
-      0.4873293340206146
-    ],
-    [
-      "SSI_Status_Missing",
-      0.4101244807243347
-    ],
-    [
-      "minutes_to_cutoff",
-      0.3155949115753174
-    ],
-    [
-      "Cross_Border",
-      0.12059584259986877
-    ],
-    [
-      "Asset_Class_ETF",
-      0.11733653396368027
-    ],
-    [
-      "SSI_Status_Unverified",
-      0.09311789274215698
-    ],
-    [
-      "Trade_Value_USD",
-      0.07878164947032928
-    ],
-    [
-      "Settlement_Location_DTCC",
-      0.021589690819382668
-    ],
-    [
-      "day_of_week",
-      0.01775270141661167
-    ],
-    [
-      "Asset_Class_Equity",
-      0.015293372794985771
-    ],
-    [
-      "Asset_Class_Corporate_Debt",
-      0.014331274665892124
-    ],
-    [
-      "Settlement_Location_Clearstream",
-      0.013301964849233627
-    ],
-    [
-      "Asset_Class_Sovereign_Bond",
-      0.011283041909337044
-    ],
-    [
-      "Settlement_Location_Euroclear",
-      0.004473971202969551
-    ]
-  ],
   "features": [
     "Asset_Class",
     "SSI_Status",
@@ -155,10 +482,8 @@
     "minutes_to_cutoff",
     "day_of_week"
   ],
-  "n_train": 160000,
-  "n_test": 40000,
-  "train_fail_rate": 0.04493125,
-  "test_fail_rate": 0.044925,
-  "f_beta_used_for_threshold": 2.0,
-  "trained_at": "2026-07-22T19:22:58.196940+00:00"
+  "n_train": 139931,
+  "n_val": 19905,
+  "n_test": 40164,
+  "trained_at": "2026-12-04T10:56:55.928123+00:00"
 }

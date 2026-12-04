@@ -1,11 +1,5 @@
 """
-Pytest suite for the Settlement PoF Engine.
-
-Some tests need the trained model artifact (ml/saved_model/) and/or the
-holdout set (data/holdout_test_set.csv), both produced by
-`python ml/train_model.py`. Those tests skip with a clear message if the
-prerequisite hasn't been run yet, so `pytest` stays runnable at any stage
-of the pipeline rather than failing outright.
+Pytest suite. Tests that need the trained model or holdout set skip if absent.
 
 Run: pytest tests/ -v
 """
@@ -22,8 +16,10 @@ from sklearn.metrics import recall_score
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from data.generate_synthetic_data import generate_synthetic_trades  # noqa: E402
 from ml.model_utils import (  # noqa: E402
-    METADATA_PATH, PIPELINE_PATH, engineer_features, explain_trade,
-    load_metadata, load_pipeline, score_trades,
+    ALL_FEATURES, METADATA_PATH, PIPELINE_PATH, POST_SETTLEMENT_COLUMNS, PSI_ALERT,
+    PSI_WARN, REFERENCE_PROFILE_PATH, build_reference_profile, compute_drift,
+    engineer_features, explain_trade, load_metadata, load_pipeline,
+    risk_flag_for_score, score_trades,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +32,7 @@ EXPECTED_RAW_COLUMNS = {
     "Settled_On_Time",
 }
 
-MIN_ACCEPTABLE_RECALL = 0.45  # safety floor, comfortably below what training achieves (~0.57)
+MIN_ACCEPTABLE_RECALL = 0.45
 
 
 @pytest.fixture(scope="module")
@@ -50,10 +46,6 @@ def _requires_trained_model():
         pytest.skip("Trained model not found -- run `python ml/train_model.py` first.")
 
 
-# ---------------------------------------------------------------------------
-# Data generation / schema
-# ---------------------------------------------------------------------------
-
 def test_synthetic_schema(small_synthetic_df):
     assert EXPECTED_RAW_COLUMNS.issubset(set(small_synthetic_df.columns))
 
@@ -64,8 +56,6 @@ def test_synthetic_no_nulls(small_synthetic_df):
 
 def test_synthetic_fail_rate_in_plausible_range(small_synthetic_df):
     fail_rate = 1 - small_synthetic_df["Settled_On_Time"].mean()
-    # Loose bound: a 3k-row sample has more variance than the full 200k run,
-    # which targets a tighter 3-6% band (see data/generate_synthetic_data.py).
     assert 0.01 <= fail_rate <= 0.15
 
 
@@ -74,10 +64,6 @@ def test_engineer_features_adds_expected_columns(small_synthetic_df):
     assert "minutes_to_cutoff" in engineered.columns
     assert "day_of_week" in engineered.columns
 
-
-# ---------------------------------------------------------------------------
-# Trained model artifacts
-# ---------------------------------------------------------------------------
 
 def test_model_metadata_present():
     if not METADATA_PATH.exists():
@@ -122,10 +108,6 @@ def test_recall_above_minimum_on_fixed_holdout():
         f"(metadata reports {metadata['metrics']['recall']:.3f} from training time)."
     )
 
-
-# ---------------------------------------------------------------------------
-# API
-# ---------------------------------------------------------------------------
 
 def test_api_health_and_score():
     _requires_trained_model()
@@ -177,3 +159,95 @@ def test_api_rejects_invalid_asset_class():
         }
         resp = client.post("/score_trade", json=payload)
         assert resp.status_code == 422
+
+
+def test_no_post_settlement_columns_are_features():
+    assert not set(POST_SETTLEMENT_COLUMNS) & set(ALL_FEATURES)
+    assert "Trade_ID" not in ALL_FEATURES and "Counterparty_LEI" not in ALL_FEATURES
+
+
+def _requires_metadata_v2():
+    _requires_trained_model()
+    md = load_metadata()
+    if "split" not in md:
+        pytest.skip("Model trained before time-based evaluation -- re-run ml/train_model.py.")
+    return md
+
+
+def test_split_is_time_based_and_ordered():
+    md = _requires_metadata_v2()
+    sp = md["split"]
+    assert sp["method"].startswith("time_based")
+    assert pd.Timestamp(sp["train"]["end"]) < pd.Timestamp(sp["validation"]["start"])
+    assert pd.Timestamp(sp["validation"]["end"]) < pd.Timestamp(sp["test"]["start"])
+
+
+def test_holdout_is_the_latest_period():
+    md = _requires_metadata_v2()
+    if not HOLDOUT_PATH.exists():
+        pytest.skip("Holdout set not found.")
+    holdout = pd.read_csv(HOLDOUT_PATH, parse_dates=["Execution_Timestamp"])
+    assert holdout["Execution_Timestamp"].min() >= pd.Timestamp(md["split"]["test"]["start"])
+
+
+def test_alert_threshold_matches_stated_costs():
+    md = _requires_metadata_v2()
+    c = md["costs"]
+    expected = c["false_alert_usd"] / (c["false_alert_usd"] + c["missed_fail_usd"])
+    assert md["alert_threshold"] == pytest.approx(expected)
+
+
+def test_scores_are_calibrated_on_holdout():
+    md = _requires_metadata_v2()
+    if not HOLDOUT_PATH.exists():
+        pytest.skip("Holdout set not found.")
+    holdout = pd.read_csv(HOLDOUT_PATH, parse_dates=["Execution_Timestamp"])
+    y = (1 - holdout["Settled_On_Time"]).to_numpy()
+    p = score_trades(holdout, load_pipeline(), md)
+    assert abs(p.mean() - y.mean()) < 0.01
+    brier = np.mean((p - y) ** 2)
+    assert brier < np.mean((y.mean() - y) ** 2)  # beats a constant base-rate forecast
+
+
+def test_triage_reduction_is_reproducible():
+    md = _requires_metadata_v2()
+    if not HOLDOUT_PATH.exists():
+        pytest.skip("Holdout set not found.")
+    holdout = pd.read_csv(HOLDOUT_PATH, parse_dates=["Execution_Timestamp"])
+    p = score_trades(holdout, load_pipeline(), md)
+    flagged = int((p >= md["alert_threshold"]).sum())
+    assert flagged == md["triage"]["flagged"]
+    assert 1 - flagged / len(holdout) == pytest.approx(md["triage"]["triage_reduction"])
+
+
+def test_risk_flags_follow_metadata_tiers():
+    md = {"alert_threshold": 0.07, "high_threshold": 0.5}
+    assert risk_flag_for_score(0.01, md) == "LOW"
+    assert risk_flag_for_score(0.07, md) == "MEDIUM"
+    assert risk_flag_for_score(0.5, md) == "HIGH"
+
+
+def test_psi_quiet_on_same_distribution_and_fires_on_shift():
+    full = engineer_features(generate_synthetic_trades(25000, rng=np.random.default_rng(1)))
+    ref, same = full.iloc[:20000], full.iloc[20000:].copy()
+    profile = build_reference_profile(ref)
+    quiet = compute_drift(profile, same)
+    assert (quiet["psi"] < PSI_WARN).all(), quiet
+
+    shifted = same.copy()
+    shifted["Trade_Value_USD"] *= 5
+    loud = compute_drift(profile, shifted).set_index("feature")
+    assert loud.loc["Trade_Value_USD", "psi"] >= PSI_ALERT
+
+
+def test_reference_profile_saved():
+    _requires_metadata_v2()
+    assert REFERENCE_PROFILE_PATH.exists()
+
+
+def test_psi_detects_new_counterparty_population():
+    """Separate generator calls draw new counterparty risk levels; PSI should flag it."""
+    ref = engineer_features(generate_synthetic_trades(20000, rng=np.random.default_rng(1)))
+    other = engineer_features(generate_synthetic_trades(20000, rng=np.random.default_rng(2)))
+    drift = compute_drift(build_reference_profile(ref), other).set_index("feature")
+    assert drift.loc["Historical_Fail_Rate_30D", "psi"] >= PSI_WARN

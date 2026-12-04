@@ -1,17 +1,5 @@
 """
-Synthetic post-trade dataset generator for the Settlement PoF Engine.
-
-Generates a fully synthetic securities trade dataset used to train a model
-that predicts Probability of Failure (PoF) before the T+1 settlement cutoff.
-
-IMPORTANT: every identifier here (LEIs, counterparties) is fabricated for
-this demo -- none of it corresponds to real registered legal entities. The
-"fail probability" logic below is a hand-built simulator, not a real
-industry model. It's designed so that a few known-important signals (SSI
-status, counterparty history, timing pressure) are genuinely predictive,
-so a downstream ML model has real signal to learn and its feature
-importances can be sanity-checked against the business logic that
-generated the data.
+Generate the synthetic trade dataset. All identifiers are fabricated.
 
 Run: python data/generate_synthetic_data.py
 """
@@ -31,7 +19,7 @@ from ml.model_utils import SDA_CUTOFF_HOUR, SDA_CUTOFF_MINUTE  # noqa: E402
 RNG_SEED = 42
 N_TRADES = 200_000
 N_COUNTERPARTIES = 150
-TARGET_FAIL_RATE = 0.045  # calibrated midpoint of the spec's 3-6% band
+TARGET_FAIL_RATE = 0.045
 
 ASSET_CLASSES = ["Equity", "Corporate_Debt", "ETF", "Sovereign_Bond"]
 ASSET_CLASS_WEIGHTS = [0.42, 0.23, 0.20, 0.15]
@@ -50,8 +38,7 @@ OUTPUT_PATH = DATA_DIR / "trades_dataset.csv"
 
 
 def _generate_synthetic_leis(n: int, rng: np.random.Generator) -> list[str]:
-    """20-char alphanumeric strings loosely shaped like ISO 17442 LEIs.
-    NOT valid registered LEIs -- fabricated for this demo only."""
+    """20-char strings shaped like LEIs. Not real registered LEIs."""
     lou_prefixes = ["5299", "7245", "2138", "5493", "8156", "9695", "3454", "6299"]
     charset = list(string.ascii_uppercase + string.digits)
     leis: set[str] = set()
@@ -69,10 +56,7 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
 
 def _calibrate_intercept(raw_logit: np.ndarray, target_rate: float,
                           lo: float = -12.0, hi: float = 6.0, iters: int = 60) -> float:
-    """Bisection search for the intercept b such that mean(sigmoid(raw+b))
-    hits target_rate. This avoids hand-tuning the label distribution by
-    trial and error -- the weights below encode *relative* risk, and this
-    search finds the base rate that matches the spec exactly."""
+    """Bisection for the intercept that makes the mean fail probability equal target_rate."""
     for _ in range(iters):
         mid = (lo + hi) / 2
         rate = _sigmoid(raw_logit + mid).mean()
@@ -84,21 +68,13 @@ def _calibrate_intercept(raw_logit: np.ndarray, target_rate: float,
 
 
 def generate_synthetic_trades(n_trades: int, rng: np.random.Generator | None = None) -> pd.DataFrame:
-    """Generate `n_trades` synthetic post-trade records.
-
-    Used both for the main 200k-row training dataset and for on-the-fly
-    sampling in streaming/trade_simulator.py, so the two never drift apart.
-    """
+    """Generate `n_trades` synthetic trades with fail labels."""
     if rng is None:
         rng = np.random.default_rng()
 
     counterparty_ids = _generate_synthetic_leis(N_COUNTERPARTIES, rng)
-    # Most counterparties are operationally clean; a long right tail carries
-    # most of the fail risk -- mirrors the real-world concentration of
-    # operational risk among a handful of chronically troublesome counterparties.
     counterparty_risk = rng.beta(a=1.4, b=22.0, size=N_COUNTERPARTIES)
 
-    # Trade volume is also concentrated, not uniform, across counterparties.
     volume_weights = rng.dirichlet(alpha=np.full(N_COUNTERPARTIES, 0.6))
     counterparty_idx = rng.choice(N_COUNTERPARTIES, size=n_trades, p=volume_weights)
     counterparty_lei = np.array(counterparty_ids)[counterparty_idx]
@@ -123,9 +99,6 @@ def generate_synthetic_trades(n_trades: int, rng: np.random.Generator | None = N
     cutoff_minutes_from_open = SDA_CUTOFF_HOUR * 60 + SDA_CUTOFF_MINUTE - open_minutes
     minutes_to_cutoff = cutoff_minutes_from_open - minutes_after_open
 
-    # Per-trade Historical_Fail_Rate_30D: the counterparty's latent riskiness
-    # plus a little trade-to-trade noise (a real rolling 30D metric wouldn't
-    # be bit-identical across every trade from the same counterparty).
     historical_fail_rate_30d = np.clip(
         counterparty_base_risk + rng.normal(0, 0.015, size=n_trades), 0.0, 1.0
     )
@@ -137,14 +110,8 @@ def generate_synthetic_trades(n_trades: int, rng: np.random.Generator | None = N
     if cutoff_range > 0:
         late_pressure = 1.0 - (minutes_to_cutoff - minutes_to_cutoff.min()) / cutoff_range
     else:
-        # Degenerate case (e.g. n_trades=1, so there's only one execution
-        # time and no range to normalize against): fall back to a neutral
-        # mid-level of time pressure rather than dividing by zero.
         late_pressure = np.full(n_trades, 0.5)
 
-    # Weighted combination -> logit. SSI_Status and Historical_Fail_Rate_30D
-    # dominate by design (see README "Results" for the trained model's
-    # feature importances validating against this business logic).
     raw_logit = (
         3.6 * ssi_missing
         + 1.4 * ssi_unverified

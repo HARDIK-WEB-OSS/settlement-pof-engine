@@ -84,18 +84,21 @@ def health():
         "status": "ok",
         "model_loaded": "pipeline" in ml_state,
         "selected_model": ml_state.get("metadata", {}).get("selected_model"),
-        "decision_threshold": ml_state.get("metadata", {}).get("decision_threshold"),
+        "alert_threshold": ml_state.get("metadata", {}).get("alert_threshold"),
+        "high_threshold": ml_state.get("metadata", {}).get("high_threshold"),
+        "pof_is_calibrated": bool(ml_state.get("metadata", {}).get("calibration")),
     }
 
 
 @app.post("/score_trade", response_model=ScoreResponse)
 def score_trade(trade: TradePayload):
     df = payload_records_to_dataframe([trade.model_dump()])
-    pof_score = float(score_trades(df, ml_state["pipeline"])[0])
+    md = ml_state.get("metadata", {})
+    pof_score = float(score_trades(df, ml_state["pipeline"], md)[0])
     return ScoreResponse(
         trade_id=trade.trade_id,
         pof_score=round(pof_score, 6),
-        risk_flag=risk_flag_for_score(pof_score),
+        risk_flag=risk_flag_for_score(pof_score, md),
     )
 
 
@@ -103,8 +106,9 @@ def score_trade(trade: TradePayload):
 def score_batch(trades: list[TradePayload]):
     records = [t.model_dump() for t in trades]
     df = payload_records_to_dataframe(records)
-    scores = score_trades(df, ml_state["pipeline"])
+    md = ml_state.get("metadata", {})
+    scores = score_trades(df, ml_state["pipeline"], md)
     return [
-        ScoreResponse(trade_id=t.trade_id, pof_score=round(float(s), 6), risk_flag=risk_flag_for_score(float(s)))
+        ScoreResponse(trade_id=t.trade_id, pof_score=round(float(s), 6), risk_flag=risk_flag_for_score(float(s), md))
         for t, s in zip(trades, scores)
     ]

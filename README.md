@@ -44,9 +44,9 @@ for **recall on the failure class**, not overall accuracy.
                                    │ trades_dataset.csv
                                    ▼
                       ┌─────────────────────────┐
-                      │      train_model.py     │  3-way model comparison,
-                      │          (ml/)          │  F2-optimal threshold,
-                      └────────────┬────────────┘  SHAP feature importance
+                      │      train_model.py     │  time-based split, 3-way
+                      │          (ml/)          │  comparison, calibration,
+                      └────────────┬────────────┘  cost threshold, SHAP, drift ref
                                    │ pof_pipeline.joblib
                                    │ model_metadata.json
                                    ▼
@@ -117,7 +117,7 @@ run these from anywhere — but the order matters the first time through.
 # 1. Generate the synthetic dataset (~5s)
 python data/generate_synthetic_data.py
 
-# 2. Train, compare, and serialize the model (~3 min on 1 core)
+# 2. Train, compare, calibrate and serialize the model (~4-5 min)
 python ml/train_model.py
 
 # 3. Start the scoring API (separate terminal, leave running)
@@ -125,6 +125,8 @@ uvicorn api.main:app --reload --port 8000
 
 # 4. Stream simulated live trades against it (separate terminal)
 python streaming/trade_simulator.py --num-trades 200 --interval 1.0
+#    ...or rebuild the committed Streamlit Cloud snapshot without the API:
+#    python streaming/trade_simulator.py --offline --reset-log --num-trades 300 --seed 7
 
 # 5. Open the Operations Control Room (separate terminal)
 streamlit run dashboard/app.py
@@ -139,78 +141,143 @@ feed speed, and `--reset-log` to clear `streaming/live_scored_trades.csv`.
 
 ## 6. Results (this run)
 
-**Selected model: `xgboost_weighted`** (XGBoost with `scale_pos_weight`,
-tuned via `RandomizedSearchCV`). Trained on 160,000 rows, evaluated on an
-untouched 40,000-row holdout (4.49% fail rate in both):
+Live demo: https://settlement-pof-engine-5qbt7nctlwewtmqhceoler.streamlit.app/
+(the **Model card** tab shows every number below, read straight from
+`ml/saved_model/model_metadata.json`).
 
-| Metric | Value |
-|---|---|
-| Recall (fail class) | **56.7%** |
-| Precision (fail class) | 23.5% |
-| F1 | 0.333 |
-| ROC-AUC | 0.833 |
-| PR-AUC | 0.321 (vs. 0.045 for a random classifier — ~7x lift) |
-| Decision threshold | 0.649 |
+### Evaluation design
 
-Confusion matrix at that threshold (`[[TN, FP], [FN, TP]]`):
-`[[34892, 3311], [778, 1019]]` — of 1,797 true fails in the holdout set, 1,019
-are caught.
+| Period | Dates | Trades | Fail rate | Used for |
+|---|---|---|---|---|
+| Train | 2026-01-02 → 2026-03-31 (63 trading days) | 139,931 | 4.52% | fitting, `TimeSeriesSplit` CV for hyperparameters |
+| Validation | 2026-04-01 → 2026-04-13 (9 days) | 19,905 | 4.34% | model selection, calibration fit |
+| **Test** | **2026-04-14 → 2026-05-07 (18 days)** | **40,164** | **4.47%** | scored **once**, nothing tuned on it |
+
+The split is **time-based by whole trading day**: every test trade happens
+after every training trade. An earlier version of this project used a random
+stratified split and also picked its threshold and model **on the test set**.
+Both issues are fixed here.
+
+### Headline metrics (test period)
+
+| Metric | Value | Reference point |
+|---|---|---|
+| Base fail rate | **4.47%** (1,794 of 40,164) | |
+| PR-AUC | **0.337** | random classifier = 0.045 → 7.5x lift |
+| ROC-AUC | 0.835 | |
+| Brier score (calibrated PoF) | **0.0350** | always predicting the base rate = 0.0427 (skill score 0.18) |
+| Brier score (raw model output) | 0.1428 | worse than the base-rate forecast; see below |
+| Mean predicted PoF | 4.38% | observed 4.47% |
+
+**Calibration.** `scale_pos_weight` reweights training, so raw XGBoost scores
+are inflated (mean 0.33 vs. a 4.5% true rate). The fix is Platt scaling on
+the logit of the raw score, fit on the validation period. It is monotonic, so
+ROC-AUC and PR-AUC are unchanged, and the output becomes a real probability.
+See `ml/saved_model/reliability_plot.png`.
+
+### Threshold from stated costs, not F2
+
+| Assumption | Value | Basis (illustrative) |
+|---|---|---|
+| Cost of a missed fail | **$1,000** | CSDR-style penalty, funding cost on the failed leg, buy-in/re-booking work, client friction |
+| Cost of a false alert | **$75** | ~30–45 min of a loaded ~$100–150/hr ops analyst |
+
+With calibrated probabilities, expected cost is minimized by alerting when
+`PoF × $1,000 > $75`, i.e. **threshold = 75 / (75 + 1,000) = 0.0698**. No
+data is fit to pick it. Override with
+`python ml/train_model.py --cost-missed-fail X --cost-false-alert Y`.
+
+| Policy (test period) | Recall | Precision | Trades flagged | Fails missed | Expected cost / trade |
+|---|---|---|---|---|---|
+| **Cost-optimal, PoF ≥ 0.0698 (deployed)** | **61.2%** | **21.4%** | **5,142 (12.8%)** | **696** | **$24.88** |
+| F2-max (previous rule, chosen on validation) | 62.4% | 19.9% | 5,610 (14.0%) | 675 | $25.19 |
+| No model: review nothing | 0% | n/a | 0 | 1,794 | $44.67 |
+| Review every trade | 100% | 4.5% | 40,164 | 0 | $71.65 |
+
+Under these costs the model cuts expected cost per trade by 44% compared with
+having no triage.
+
+Because the threshold is analytic, a different cost ratio needs no retraining:
+
+| Missed-fail : false-alert cost | Threshold | Recall | Precision | Share flagged |
+|---|---|---|---|---|
+| 5 : 1 | 0.167 | 45.8% | 36.1% | 5.7% |
+| 10 : 1 | 0.091 | 56.4% | 25.8% | 9.8% |
+| **13.3 : 1 (stated)** | **0.070** | **61.2%** | **21.4%** | **12.8%** |
+| 20 : 1 | 0.048 | 70.0% | 15.7% | 19.9% |
+| 50 : 1 | 0.020 | 86.8% | 8.5% | 45.4% |
+
+Risk tiers: **HIGH** = PoF ≥ 0.5 (253 test trades, 66.8% of which actually
+failed). **MEDIUM** = 0.0698 ≤ PoF < 0.5 (19.0% failed). **LOW** = below the
+alert threshold (2.0% failed). HIGH and MEDIUM together form the alert queue.
+
+### How the triage reduction is computed
+
+```
+triage_reduction = 1 − flagged / total
+                 = 1 − 5,142 / 40,164 = 87.2%   (test period, threshold 0.0698)
+```
+
+So 87.2% of trades need no manual review, **while 696 of 1,794 fails (39%)
+fall outside the queue**. Always quote this number next to recall: "flag
+nothing" scores a 100% reduction. The figure previously quoted (89%) came
+from the same formula on the old random-split holdout at the F2 threshold
+(1 − 4,330 / 40,000 = 89.2%, recall 56.7%).
 
 ### Model comparison
 
-| Model | Recall | Precision | F1 | ROC-AUC | PR-AUC |
-|---|---|---|---|---|---|
-| **XGBoost + scale_pos_weight** (selected) | 0.567 | 0.235 | 0.333 | 0.833 | **0.321** |
-| XGBoost + SMOTE | 0.582 | 0.227 | 0.327 | 0.834 | 0.321 |
-| Random Forest + class_weight (baseline) | 0.530 | 0.230 | 0.321 | 0.814 | 0.277 |
-
-The two XGBoost variants are statistically indistinguishable here (PR-AUC
-0.3210 vs. 0.3210 — within noise). `train_model.py` treats candidates within
-`0.005` PR-AUC of the best as tied and **breaks ties toward the simpler
-technique** (class-weighting has no synthetic-sample-generation step and
-nothing extra to explain to an auditor), which is why the weighted variant,
-not SMOTE, is the one actually serialized. Both clearly beat the Random
-Forest baseline.
-
-### Why threshold 0.649, and not something more aggressive on recall?
-
-`train_model.py` selects the threshold that maximizes **F2** (recall
-weighted 4x precision in the harmonic mean), directly operationalizing "false
-negatives are expensive, false positives are cheap." But recall can be pushed
-much higher than that at a real cost — in **alert volume**, not just
-precision:
-
-| Threshold criterion | Recall | Precision | Trades flagged |
+| Model | Validation PR-AUC (selection) | Test PR-AUC | Test ROC-AUC |
 |---|---|---|---|
-| F1 (balanced) | 41.0% | 36.0% | 5.1% of all trades |
-| **F2 (selected)** | **56.7%** | **23.5%** | **10.8%** |
-| F3 | 74.2% | 14.0% | 23.7% of all trades |
-| Recall target ≈ 90% | 90.0% | 7.3% | 55.3% of all trades |
+| **XGBoost + scale_pos_weight** (selected) | 0.306 | 0.337 | 0.835 |
+| XGBoost + SMOTE | 0.310 | 0.342 | 0.836 |
+| Random Forest + class_weight | 0.265 | 0.296 | 0.819 |
 
-(All rows computed against the actual serialized `xgboost_weighted` pipeline.)
+The two XGBoost variants fall within the 0.005 PR-AUC tie band **on
+validation**, so selection breaks the tie toward the simpler technique
+(class weighting, with no synthetic samples). The test column is reported
+for transparency only and was not used to choose.
 
-Pushing recall to ~90% would mean flagging roughly half of all trades as
-"high-risk" — at that point the flag has stopped being a triage signal.
-F2 was chosen as a defensible middle ground; `ml/saved_model/recall_threshold_curve.png`
-shows the full curve so a different operating point is a config change, not
-a retrain, if an ops team's alert-volume tolerance differs.
+### Leakage audit
 
-### Feature importance validates the business logic
+- The only post-settlement column is `Settled_On_Time` (the label), listed in
+  `POST_SETTLEMENT_COLUMNS`. Training asserts it is not a feature, and so does
+  a test. `Trade_ID` and `Counterparty_LEI` are also excluded.
+- Every feature is known at execution time: instrument attributes, SSI status,
+  location, notional, time to the SDA cutoff, and day of week.
+- No feature is suspiciously strong on its own. The best single numeric
+  feature, `Historical_Fail_Rate_30D`, has a univariate ROC-AUC of 0.64.
+- **Caveat for real data:** `Historical_Fail_Rate_30D` is generated here from
+  latent counterparty risk, so it cannot leak. In production it must be built
+  as an *as-of* join: only trades whose settlement outcome was known before
+  this trade's execution timestamp, and never the trade itself. Otherwise it
+  leaks the label.
 
-`ml/saved_model/feature_importance.png` (mean |SHAP value|, top 15):
+### Explainability
 
-1. `SSI_Status` (Verified / Missing / Unverified combined) — dominant
-2. `Historical_Fail_Rate_30D` — close second
-3. `minutes_to_cutoff`
-4. `Cross_Border`, `Asset_Class_ETF`
-5. ... `day_of_week` ranks 10th of 15, correctly identified as near-noise —
-   it was included specifically as a feature with **no true relationship**
-   to the label, as a sanity check that the model isn't picking up spurious
-   signal.
+- **Global:** `ml/saved_model/feature_importance.png` and
+  `shap_beeswarm.png` show mean |SHAP| on a test-period sample. Grouped by
+  source field: `SSI_Status` 1.06, `Historical_Fail_Rate_30D` 0.48,
+  `minutes_to_cutoff` 0.30, `Asset_Class` 0.15, `Cross_Border` 0.08,
+  `Trade_Value_USD` 0.07, `Settlement_Location` 0.03, `day_of_week` 0.02
+  (the noise control comes last, as it should). This matches the generator's
+  weights.
+- **Per trade:** the dashboard drill-down shows exact TreeSHAP contributions
+  (XGBoost `pred_contribs`) for the selected trade.
 
-This matches the weights used to *generate* the synthetic labels
-(`data/generate_synthetic_data.py`), which is the point: the model recovered
-the actual data-generating logic instead of some other correlate.
+### Drift check
+
+`ml/saved_model/reference_profile.json` stores the training-period
+distribution of every input (decile bins for numeric features, category
+shares otherwise) and of the PoF score. The **Drift** tab computes the
+Population Stability Index of the scored-trade log against it (< 0.10 OK,
+0.10–0.25 WARN, ≥ 0.25 ALERT). The test period against training is below
+0.03 on every feature, as expected for a stationary simulator. A
+demo toggle injects a synthetic shift to show the check firing.
+
+Note: `trade_simulator.py --source synthetic` draws a **new counterparty
+population**, so its `Historical_Fail_Rate_30D` distribution genuinely
+differs from training, and the drift check flags it (see
+`test_psi_detects_new_counterparty_population`).
 
 ## 7. Design decisions worth knowing about
 
@@ -243,18 +310,12 @@ the actual data-generating logic instead of some other correlate.
   search. That's not a shortcut for its own sake — it isolates the
   comparison to the effect of the imbalance-handling *technique*, rather
   than reintroducing hyperparameter variance as a confound.
-- **`scale_pos_weight` probabilities are reweighted scores, not calibrated
-  probabilities.** They're valid for ranking and thresholding (which is all
-  this system does with them) but shouldn't be read as "there's a 65% chance
-  this exact trade fails." A production version would add an isotonic or
-  Platt calibration step on top before using `pof_score` in anything
-  dollar-denominated.
-- **The dashboard's "CSDR penalty exposure avoided" tile is illustrative.**
-  It assumes a flat 0.5bp of trade value per HIGH-flagged trade and that
-  every flagged trade is actually remediated — real CSDR penalty rates vary
-  by instrument liquidity and accrue per business day late. It's there to
-  show the shape of the KPI a real ops dashboard would want, not to produce
-  an auditable number.
+- **PoF is a calibrated probability.** Raw `scale_pos_weight` scores are
+  passed through Platt scaling (fit on the validation period, parameters in
+  `model_metadata.json`) in `model_utils.score_trades`. That is what makes the
+  analytic cost threshold valid, and what lets the dashboard sum PoF into
+  "expected fails in queue". SHAP explanations still use the raw model's
+  log-odds. Calibration is monotonic, so no driver changes direction.
 - **The live dashboard "auto-refreshes" via a blocking `time.sleep` +
   `st.rerun()`.** That's a known, dependency-free vanilla-Streamlit pattern.
   `requirements.txt` deliberately doesn't include `streamlit-autorefresh` or
@@ -271,15 +332,16 @@ the actual data-generating logic instead of some other correlate.
   fit to real settlement data — treat the specific recall/precision numbers
   as characteristic of *this* simulated distribution, not a claim about
   real-world settlement prediction.
-- No model monitoring / drift detection: a real deployment would track
-  feature and prediction drift over time, not just the one-time holdout
-  metric this project checks in `tests/test_pipeline.py`.
+- Drift monitoring is a PSI snapshot check, not a scheduled job with alerting,
+  and it does not track label drift or realized performance once outcomes
+  arrive.
+- The cost figures ($1,000 / $75) are stated assumptions, not measured. An ops
+  team should replace them with their own numbers.
 - No real regulatory-penalty integration: the dashboard's exposure estimate
   is illustrative; a production version would pull actual CSDR penalty rate
   tables per instrument type and settlement location.
-- `SMOTENC` (see above) and probability calibration (Platt/isotonic) are the
-  two most concrete "next steps" if this were headed to production rather
-  than a portfolio demo.
+- `SMOTENC` (see above) is still open, as is rolling-origin backtesting
+  across several test windows instead of one.
 
 ## 9. Testing
 
@@ -294,4 +356,8 @@ stage of the pipeline. Coverage includes: synthetic data schema and null
 checks, feature engineering, PoF score range validation, a recall regression
 against the fixed-seed holdout set, SHAP-style explanation output, and the
 live FastAPI service (health check, valid scoring, and 422 on invalid input)
-via `TestClient` — no running server required.
+via `TestClient` — no running server required — plus evaluation-integrity
+checks: no post-settlement features, time-ordered split, holdout is the
+latest period, threshold matches the stated costs, PoF is calibrated on the
+holdout, the triage number reproduces, and the PSI drift check stays quiet
+on unchanged data and fires on a shift.
