@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --color-base: #07090d;
+  --color-s1: #0c1017;
+  --color-s2: #111620;
+  --color-s3: #171d29;
+  --color-line: #1e2533;
+  --color-line2: #2a3242;
+  --color-ink: #e6e9ef;
+  --color-ink2: #9aa3b2;
+  --color-ink3: #5e6778;
+  --color-accent: #3d8bfd;
+  --color-high: #e5484d;
+  --color-med: #f0a020;
+  --color-low: #3fa66b;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  --breakpoint-wide: 1280px;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-base text-ink font-sans antialiased;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-feature-settings: "tnum" 1, "zero" 1;
+  }
+  ::selection { background: color-mix(in oklab, var(--color-accent) 35%, transparent); }
+  :focus-visible { outline: 1px solid var(--color-accent); outline-offset: 1px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-line2) transparent; }
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+}
+
+@keyframes cutoff-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.cutoff-pulse { animation: cutoff-pulse 1s ease-in-out infinite; }
+
+@keyframes shimmer {
+  0% { opacity: 0.45; }
+  50% { opacity: 0.8; }
+  100% { opacity: 0.45; }
+}
+.skeleton { background: var(--color-s3); animation: shimmer 1.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cutoff-pulse, .skeleton { animation: none; }
+}
